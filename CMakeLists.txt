@@ -136,6 +136,42 @@ elseif(Boost_INCLUDE_DIR)
   )
 endif()
 
+# Boost.JSON is used header-only (boost/json/src.hpp). From Boost 1.93 its serializer
+# calls boost::charconv::to_chars(double), which only Boost.Charconv's compiled
+# sources define, and the header-only Boost the SDK ships has no sources. Compile
+# them in from boostorg/charconv at the same Boost version.
+set(_ssfc_boost_inc "${BOOST_ROOT}")
+if(NOT _ssfc_boost_inc)
+  set(_ssfc_boost_inc "${Boost_INCLUDE_DIR}")
+endif()
+if(_ssfc_boost_inc AND EXISTS "${_ssfc_boost_inc}/boost/version.hpp")
+  file(STRINGS "${_ssfc_boost_inc}/boost/version.hpp" _ssfc_boost_version_line
+       REGEX "^#define BOOST_VERSION [0-9]+")
+  string(REGEX REPLACE "^#define BOOST_VERSION ([0-9]+).*" "\\1" _ssfc_boost_version "${_ssfc_boost_version_line}")
+  if(_ssfc_boost_version GREATER_EQUAL 109300)
+    math(EXPR _ssfc_boost_major "${_ssfc_boost_version} / 100000")
+    math(EXPR _ssfc_boost_minor "${_ssfc_boost_version} / 100 % 1000")
+    math(EXPR _ssfc_boost_patch "${_ssfc_boost_version} % 100")
+    set(_ssfc_boost_tag "boost-${_ssfc_boost_major}.${_ssfc_boost_minor}.${_ssfc_boost_patch}")
+    FetchContent_Declare(
+      boost_charconv_src
+      GIT_REPOSITORY https://github.com/boostorg/charconv
+      GIT_TAG ${_ssfc_boost_tag}
+      GIT_SHALLOW TRUE
+      SOURCE_SUBDIR do-not-add-subdirectory
+    )
+    FetchContent_MakeAvailable(boost_charconv_src)
+    set(_ssfc_charconv_sources
+      "${boost_charconv_src_SOURCE_DIR}/src/from_chars.cpp"
+      "${boost_charconv_src_SOURCE_DIR}/src/to_chars.cpp"
+    )
+    target_sources(speaker-layout-converter-lib PRIVATE ${_ssfc_charconv_sources})
+    set_source_files_properties(${_ssfc_charconv_sources}
+      PROPERTIES COMPILE_DEFINITIONS "BOOST_CHARCONV_SOURCE=1")
+    message(STATUS "Boost ${_ssfc_boost_tag}: compiling Boost.Charconv for Boost.JSON")
+  endif()
+endif()
+
 target_link_libraries(speaker-layout-converter-lib
   PRIVATE
     ctre::ctre
